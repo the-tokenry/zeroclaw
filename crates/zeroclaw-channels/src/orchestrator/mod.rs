@@ -6204,7 +6204,7 @@ mod tests {
     fn anthropic_route() -> zeroclaw_config::schema::ModelRouteConfig {
         zeroclaw_config::schema::ModelRouteConfig {
             hint: "claude-sonnet-4-6".into(),
-            provider: "anthropic-custom:https://api.brick.thetokenry.com/v1/llm/anthropic".into(),
+            provider: "anthropic-custom:https://api.myotto.ai/v1/llm/anthropic".into(),
             model: "claude-sonnet-4-6".into(),
             api_key: None,
         }
@@ -6213,7 +6213,7 @@ mod tests {
     fn google_route_slot_prefixed() -> zeroclaw_config::schema::ModelRouteConfig {
         zeroclaw_config::schema::ModelRouteConfig {
             hint: "gemini-2.5-pro".into(),
-            provider: "custom:https://api.brick.thetokenry.com/v1/llm".into(),
+            provider: "custom:https://api.myotto.ai/v1/llm".into(),
             // Per Fix A, the unified LiteLLM proxy keeps the slot prefix in
             // the route's `model` field so LiteLLM finds the registered
             // model_name (e.g. `google/gemini-2.5-pro`).
@@ -6232,7 +6232,7 @@ mod tests {
             .expect("must match the anthropic-custom route by bare suffix");
         assert_eq!(
             route.provider,
-            "anthropic-custom:https://api.brick.thetokenry.com/v1/llm/anthropic"
+            "anthropic-custom:https://api.myotto.ai/v1/llm/anthropic"
         );
         assert_eq!(route.model, "claude-sonnet-4-6");
     }
@@ -6247,7 +6247,7 @@ mod tests {
             .expect("must match the unified LiteLLM route by `model` field");
         assert_eq!(
             route.provider,
-            "custom:https://api.brick.thetokenry.com/v1/llm"
+            "custom:https://api.myotto.ai/v1/llm"
         );
         assert_eq!(route.model, "google/gemini-2.5-pro");
     }
@@ -6265,7 +6265,7 @@ mod tests {
             .expect("must match after stripping the litellm/ mux prefix");
         assert_eq!(
             route.provider,
-            "custom:https://api.brick.thetokenry.com/v1/llm"
+            "custom:https://api.myotto.ai/v1/llm"
         );
     }
 
