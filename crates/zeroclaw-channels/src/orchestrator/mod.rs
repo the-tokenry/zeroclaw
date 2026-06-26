@@ -5451,7 +5451,7 @@ pub async fn start_channels(
         mut built_tools,
         delegate_handle_ch,
         reaction_handle_ch,
-        _channel_map_handle,
+        channel_map_handle_ch,
         ask_user_handle_ch,
         escalate_handle_ch,
     ) = tools::all_tools_with_runtime(
@@ -5626,6 +5626,10 @@ pub async fn start_channels(
         "Manage scheduled tasks (create/list/get/cancel/pause/resume). Supports recurring cron and one-shot delays.",
     ));
     tool_descs.push((
+        "otto_automation_propose",
+        "Draft an Otto automation for explicit user review. Use this instead of cron_add when the user asks Otto to schedule a reminder, briefing, monitor, or follow-up.",
+    ));
+    tool_descs.push((
         "pushover",
         "Send a Pushover notification to your device. Requires PUSHOVER_TOKEN and PUSHOVER_USER_KEY in .env file.",
     ));
@@ -5760,6 +5764,15 @@ pub async fn start_channels(
             .collect::<HashMap<_, _>>(),
     );
     let _ = CRON_CHANNEL_REGISTRY.set(Arc::clone(&channels_by_name));
+
+    // Populate the shared channel map used by generic channel-aware tools
+    // (including Otto's propose-only automation tool).
+    {
+        let mut map = channel_map_handle_ch.write();
+        for (name, ch) in channels_by_name.as_ref() {
+            map.insert(name.clone(), Arc::clone(ch));
+        }
+    }
 
     // Populate the reaction tool's channel map now that channels are initialized.
     if let Some(ref handle) = reaction_handle_ch {

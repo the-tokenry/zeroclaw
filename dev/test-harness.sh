@@ -37,6 +37,30 @@ pass() { PASS=$((PASS + 1)); echo -e "${GREEN}  PASS${NC}: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo -e "${RED}  FAIL${NC}: $1${2:+ — $2}"; }
 skip() { SKIP=$((SKIP + 1)); echo -e "${YELLOW}  SKIP${NC}: $1${2:+ — $2}"; }
 info() { echo -e "  INFO: $1"; }
+json_get() {
+    local input="$1"
+    local path="$2"
+    if command -v node >/dev/null 2>&1; then
+        JSON_INPUT="$input" JSON_PATH="$path" node - <<'NODE'
+const data = JSON.parse(process.env.JSON_INPUT || "{}");
+const value = (process.env.JSON_PATH || "")
+  .split(".")
+  .filter(Boolean)
+  .reduce((acc, key) => (acc == null ? undefined : acc[key]), data);
+if (value !== undefined && value !== null) process.stdout.write(String(value));
+NODE
+    elif command -v python3 >/dev/null 2>&1; then
+        JSON_INPUT="$input" JSON_PATH="$path" python3 - <<'PY'
+import json, os
+data = json.loads(os.environ.get("JSON_INPUT") or "{}")
+value = data
+for key in filter(None, os.environ.get("JSON_PATH", "").split(".")):
+    value = value.get(key) if isinstance(value, dict) else None
+if value is not None:
+    print(value, end="")
+PY
+    fi
+}
 
 # ── Wait for gateway readiness ──────────────────────────────────────
 echo "=== Waiting for gateway at $BASE_URL ==="
@@ -152,11 +176,64 @@ else
     skip "Could not verify memory tools in tools list"
 fi
 
+if echo "$TOOLS_RESP" | grep -qi "otto_automation_propose"; then
+    pass "Automation proposal tool registered (otto_automation_propose)"
+else
+    info "Tools response: $(echo "$TOOLS_RESP" | head -c 500)"
+    fail "Automation proposal tool missing from /api/tools"
+fi
+
 # ═══════════════════════════════════════════════════════════════════════
-# TEST 7: WebSocket Chat (if websocat available)
+# TEST 7: Cron Agent Job REST Round Trip
 # ═══════════════════════════════════════════════════════════════════════
 echo ""
-echo "=== Test 7: WebSocket Chat ==="
+echo "=== Test 7: Cron Agent Job REST Round Trip ==="
+
+CRON_CREATE_RESP=$(curl -sf -X POST "$BASE_URL/api/cron" \
+    -H "Content-Type: application/json" \
+    -d '{"name":"Harness agent automation","schedule":"*/5 * * * *","job_type":"agent","prompt":"Reply with automation harness ok.","delete_after_run":false}' \
+    2>&1) || true
+CRON_ID=$(json_get "$CRON_CREATE_RESP" "job.id")
+
+if [ -n "$CRON_ID" ]; then
+    pass "Created cron agent job $CRON_ID"
+
+    CRON_LIST_RESP=$(curl -sf "$BASE_URL/api/cron" 2>&1) || true
+    if echo "$CRON_LIST_RESP" | grep -q "$CRON_ID"; then
+        pass "Cron list includes $CRON_ID"
+    else
+        fail "Cron list did not include created job" "$(echo "$CRON_LIST_RESP" | head -c 300)"
+    fi
+
+    CRON_RUN_RESP=$(curl -sf -X POST "$BASE_URL/api/cron/$CRON_ID/run" 2>&1) || true
+    if echo "$CRON_RUN_RESP" | grep -q "$CRON_ID"; then
+        pass "Cron run endpoint returned job id $CRON_ID"
+    else
+        fail "Cron run endpoint did not return created job id" "$(echo "$CRON_RUN_RESP" | head -c 300)"
+    fi
+
+    CRON_RUNS_RESP=$(curl -sf "$BASE_URL/api/cron/$CRON_ID/runs?limit=5" 2>&1) || true
+    if echo "$CRON_RUNS_RESP" | grep -q "$CRON_ID\|runs"; then
+        pass "Cron run history returned for $CRON_ID"
+    else
+        fail "Cron run history did not return runs" "$(echo "$CRON_RUNS_RESP" | head -c 300)"
+    fi
+
+    CRON_DELETE_RESP=$(curl -sf -X DELETE "$BASE_URL/api/cron/$CRON_ID" 2>&1) || true
+    if echo "$CRON_DELETE_RESP" | grep -qi '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+        pass "Deleted cron agent job $CRON_ID"
+    else
+        fail "Cron delete failed" "$(echo "$CRON_DELETE_RESP" | head -c 300)"
+    fi
+else
+    fail "Cron agent job create" "$(echo "$CRON_CREATE_RESP" | head -c 400)"
+fi
+
+# ═══════════════════════════════════════════════════════════════════════
+# TEST 8: WebSocket Chat (if websocat available)
+# ═══════════════════════════════════════════════════════════════════════
+echo ""
+echo "=== Test 8: WebSocket Chat ==="
 
 if command -v websocat >/dev/null 2>&1; then
     WS_CHAT_URL="${WS_URL}?session_id=harness-test-ws"
@@ -180,10 +257,10 @@ else
 fi
 
 # ═══════════════════════════════════════════════════════════════════════
-# TEST 8: Config Verification (harness features enabled)
+# TEST 9: Config Verification (harness features enabled)
 # ═══════════════════════════════════════════════════════════════════════
 echo ""
-echo "=== Test 8: Config Verification ==="
+echo "=== Test 9: Config Verification ==="
 
 CONFIG_RESP=$(curl -sf "$BASE_URL/api/config" 2>&1) || true
 
@@ -211,10 +288,10 @@ else
 fi
 
 # ═══════════════════════════════════════════════════════════════════════
-# TEST 9: Session List API
+# TEST 10: Session List API
 # ═══════════════════════════════════════════════════════════════════════
 echo ""
-echo "=== Test 9: Session List ==="
+echo "=== Test 10: Session List ==="
 
 SESSIONS_LIST=$(curl -sf "$BASE_URL/api/sessions" 2>&1) || true
 
@@ -225,10 +302,10 @@ else
 fi
 
 # ═══════════════════════════════════════════════════════════════════════
-# TEST 10: Health Endpoint
+# TEST 11: Health Endpoint
 # ═══════════════════════════════════════════════════════════════════════
 echo ""
-echo "=== Test 10: Health Check ==="
+echo "=== Test 11: Health Check ==="
 
 HEALTH_RESP=$(curl -sf "$BASE_URL/health" 2>&1) || true
 
@@ -236,6 +313,23 @@ if [ -n "$HEALTH_RESP" ]; then
     pass "Health endpoint responding"
 else
     fail "Health endpoint" "No response"
+fi
+
+# ═══════════════════════════════════════════════════════════════════════
+# TEST 12: Brick Automation Proposal Frame (optional)
+# ═══════════════════════════════════════════════════════════════════════
+echo ""
+echo "=== Test 12: Brick Automation Proposal Frame (optional) ==="
+
+BRICK_SOCKET="${ZEROCLAW_BRICK_SOCKET:-/tmp/zeroclaw-harness-brick.sock}"
+if [ -S "$BRICK_SOCKET" ]; then
+    if command -v websocat >/dev/null 2>&1; then
+        skip "Brick automation proposal frame" "Socket exists at $BRICK_SOCKET; deterministic frame assertion is covered by cargo test -p zeroclaw-channels brick --features channel-brick"
+    else
+        skip "Brick automation proposal frame" "Socket exists at $BRICK_SOCKET but websocat is not installed"
+    fi
+else
+    skip "Brick automation proposal frame" "No Brick socket at $BRICK_SOCKET"
 fi
 
 # ═══════════════════════════════════════════════════════════════════════

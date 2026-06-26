@@ -13,6 +13,25 @@ pub struct ChannelApprovalRequest {
     pub arguments_summary: String,
 }
 
+/// Otto automation draft emitted by an agent for user review. This is
+/// propose-only; clients must explicitly save before any runtime job exists.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationProposal {
+    pub title: String,
+    pub kind: String,
+    pub prompt: String,
+    pub schedule: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub policy: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_conversation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+}
+
 /// The operator's response to a channel-presented approval prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -301,5 +320,15 @@ pub trait Channel: Send + Sync {
         _request: &ChannelApprovalRequest,
     ) -> anyhow::Result<Option<ChannelApprovalResponse>> {
         Ok(None)
+    }
+
+    /// Propose an Otto automation to the channel client for explicit review.
+    /// Default no-ops so non-Brick channels are unaffected.
+    async fn automation_proposal(
+        &self,
+        _request_id: &str,
+        _proposal: &AutomationProposal,
+    ) -> anyhow::Result<()> {
+        Ok(())
     }
 }

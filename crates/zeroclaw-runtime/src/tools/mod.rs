@@ -15,6 +15,7 @@
 //! To add a new tool, implement [`Tool`] in a new submodule and register it in
 //! [`all_tools_with_runtime`]. See `AGENTS.md` §7.3 for the full change playbook.
 
+pub mod automation_propose;
 pub mod cron_add;
 pub mod cron_list;
 pub mod cron_remove;
@@ -116,6 +117,7 @@ pub use zeroclaw_api::schema::{CleaningStrategy, SchemaCleanr};
 pub use zeroclaw_api::tool::{Tool, ToolResult, ToolSpec};
 
 // Local tool re-exports (tools with root deps, kept in misc)
+pub use automation_propose::OttoAutomationProposeTool;
 pub use cron_add::CronAddTool;
 pub use cron_list::CronListTool;
 pub use cron_remove::CronRemoveTool;
@@ -734,6 +736,9 @@ pub fn all_tools_with_runtime(
         security.clone(),
         Arc::clone(&channel_map_handle),
     )));
+    tool_arcs.push(Arc::new(OttoAutomationProposeTool::new(Arc::clone(
+        &channel_map_handle,
+    ))));
 
     // SOP tools (registered when sops_dir is configured)
     if root_config.sop.sops_dir.is_some() {

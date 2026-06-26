@@ -29,6 +29,15 @@ archive_after_days = 7
 purge_after_days = 30
 embedding_provider = "none"
 
+[cron]
+enabled = true
+catch_up_on_startup = false
+max_run_history = 25
+
+[channels.brick]
+socket_path = "/tmp/zeroclaw-harness-brick.sock"
+max_connections = 2
+
 [autonomy]
 level = "supervised"
 auto_approve = ["file_read", "file_write", "file_edit", "memory_recall", "memory_store", "web_search_tool", "web_fetch", "calculator", "glob_search", "content_search", "image_info", "git_operations"]

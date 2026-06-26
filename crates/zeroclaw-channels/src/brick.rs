@@ -29,7 +29,8 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use zeroclaw_api::channel::{
-    Channel, ChannelApprovalRequest, ChannelApprovalResponse, ChannelMessage, SendMessage,
+    AutomationProposal, Channel, ChannelApprovalRequest, ChannelApprovalResponse, ChannelMessage,
+    SendMessage,
 };
 use zeroclaw_infra::session_store::SessionStore;
 
@@ -171,6 +172,10 @@ pub enum OutboundFrame {
         request_id: String,
         tool_name: String,
         arguments_summary: String,
+    },
+    AutomationProposal {
+        request_id: String,
+        proposal: AutomationProposal,
     },
     TypingStart {
         sender_id: String,
@@ -718,6 +723,22 @@ impl Channel for BrickChannel {
             }
         };
         Ok(Some(ChannelApprovalResponse::from(decision)))
+    }
+
+    async fn automation_proposal(
+        &self,
+        request_id: &str,
+        proposal: &AutomationProposal,
+    ) -> Result<()> {
+        self.dispatch(
+            OutboundFrame::AutomationProposal {
+                request_id: request_id.to_string(),
+                proposal: proposal.clone(),
+            },
+            "",
+        )
+        .await;
+        Ok(())
     }
 
     async fn start_typing(&self, recipient: &str) -> Result<()> {
@@ -1717,6 +1738,71 @@ mod tests {
             saw_start && saw_result,
             "expected both tool_call_start and tool_call_result frames"
         );
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn automation_proposal_frame_round_trips_through_brick_channel() {
+        let dir = TempDir::new().unwrap();
+        let sock = dir.path().join("zeroclaw.sock");
+        let bc = Arc::new(BrickChannel::new(&sock, 2, dir.path()));
+        let bc_clone = bc.clone();
+        let (tx, _rx) = mpsc::channel::<ChannelMessage>(8);
+        let handle = tokio::spawn(async move {
+            let _ = bc_clone.listen(tx).await;
+        });
+        for _ in 0..50 {
+            if bc.health_check().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let stream = UnixStream::connect(&sock).await.expect("connect");
+        let req = "ws://localhost/";
+        let (ws, _resp) = tokio_tungstenite::client_async(req, stream)
+            .await
+            .expect("client handshake");
+        let (_wsx, mut wrx) = ws.split();
+
+        let proposal = AutomationProposal {
+            title: "Morning account check".into(),
+            kind: "briefing".into(),
+            prompt: "Summarize overnight account activity.".into(),
+            schedule: serde_json::json!({
+                "kind": "cron",
+                "cron": "0 8 * * 1-5",
+                "timezone": "America/Phoenix"
+            }),
+            policy: Some(serde_json::json!({
+                "approvalMode": "ask_high_risk",
+                "notifyMode": "always"
+            })),
+            agent_id: Some("agent-1".into()),
+            output_conversation_id: Some("agent-1".into()),
+            timezone: Some("America/Phoenix".into()),
+        };
+
+        bc.automation_proposal("proposal-1", &proposal).await.unwrap();
+
+        let frame = timeout(Duration::from_secs(2), wrx.next())
+            .await
+            .expect("proposal frame timeout")
+            .expect("ws closed")
+            .expect("ws err");
+        match frame {
+            WsMessage::Text(t) => {
+                let value: serde_json::Value = serde_json::from_str(&t).unwrap();
+                assert_eq!(value["type"], "automation_proposal");
+                assert_eq!(value["request_id"], "proposal-1");
+                assert_eq!(value["proposal"]["title"], "Morning account check");
+                assert_eq!(value["proposal"]["prompt"], "Summarize overnight account activity.");
+                assert_eq!(value["proposal"]["agentId"], "agent-1");
+                assert_eq!(value["proposal"]["schedule"]["cron"], "0 8 * * 1-5");
+            }
+            other => panic!("expected automation_proposal text frame, got {other:?}"),
+        }
 
         handle.abort();
     }
